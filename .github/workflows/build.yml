@@ -24,7 +24,13 @@ jobs:
           python scripts/build.py 2>&1 | tee /tmp/codex-build.log
       - name: Surface build failure
         if: failure()
-        run: tail -n 60 /tmp/codex-build.log | sed 's/^/::error::/'
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          log = Path('/tmp/codex-build.log').read_text(errors='replace')
+          message = log[-20000:].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error::' + message)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: Codex-Intervallorum-reading
