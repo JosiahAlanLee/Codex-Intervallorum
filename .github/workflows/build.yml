@@ -27,9 +27,11 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
-          log = Path('/tmp/codex-build.log').read_text(errors='replace')
-          message = log[-20000:].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-          print('::error::' + message)
+          log = Path('/tmp/codex-build.log').read_text(errors='replace')[-14400:]
+          chunks = [log[i:i + 1800] for i in range(0, len(log), 1800)]
+          for index, chunk in enumerate(chunks, 1):
+              message = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error::CHUNK {index}/{len(chunks)} ' + message)
           PY
       - uses: actions/upload-artifact@v4
         with:
