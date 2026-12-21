@@ -19,7 +19,12 @@ jobs:
       - name: Verify source selection and local links
         run: python scripts/check_project.py
       - name: Build and validate both editions
-        run: python scripts/build.py
+        run: |
+          set -o pipefail
+          python scripts/build.py 2>&1 | tee /tmp/codex-build.log
+      - name: Surface build failure
+        if: failure()
+        run: tail -n 60 /tmp/codex-build.log | sed 's/^/::error::/'
       - uses: actions/upload-artifact@v4
         with:
           name: Codex-Intervallorum-reading
