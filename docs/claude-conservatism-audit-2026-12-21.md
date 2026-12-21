@@ -4,7 +4,7 @@ Date: 2026-12-21
 
 ## Scope
 
-Pattern-based review of sampled Claude-touched manuscript prose and binding validation. Search hits were used as leads, not as exhaustive metrics. Recommendations only; no manuscript, objection register, or source file was changed.
+Pattern-based review of sampled Claude-touched manuscript prose and binding validation. Search hits were used as leads, not as exhaustive metrics. Recommendations only; no manuscript, objection register, or book-source file was changed. The PR also constrains pypdf to keep the existing Book IV build compatible with current CI.
 
 ## Findings
 
@@ -23,4 +23,4 @@ Merge the duplicate scope statements into direct methodological prose. One possi
 
 ## Verification
 
-Documentation-only report. No binding build, validator, or other test suite was run, and no manuscript or source file was changed.
+CI: the books workflow passed the full build and validation suite with `pypdf>=4,<7` in run 50877228681 (commit efc20e648574a10a1f5750108fdb4db86fdef711). This addresses pypdf 7.0.0 removing the detached-page `replace_contents()` path used by Book IV. No local build or test suite was run. The final verification-note commit is documentation-only and is covered by the PR final books check.
