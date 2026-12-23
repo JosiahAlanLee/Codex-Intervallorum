@@ -18,6 +18,8 @@ Download the PDF artifacts from a successful [Build Codex Intervallorum run](htt
 
 The workflow generates the downloadable PDFs from the files in this repository. Generated distributions are kept out of the source tree.
 
+An accessible, offline HTML reading edition of the nine primary Markdown manuscripts can also be generated locally with `python scripts/build_html.py`; open `build/html/index.html`. It provides semantic headings, a skip link, keyboard-visible focus, contents links, text alternatives, and local-link and fragment validation without third-party packages. Book III already has its own standalone HTML reader; its JSON catalogue and the separate Tarot volume are outside this Markdown vertical slice. See [build instructions](docs/BUILD.md#accessible-html-reading-edition).
+
 ## Manuscripts and source
 
 | Place | Text | Editable source |

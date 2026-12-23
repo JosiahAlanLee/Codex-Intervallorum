@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Build and validate an offline, semantic HTML reading edition.
+
+Only the Python standard library is used. External links are preserved but never
+fetched; local links, fragments, and image alternative text are checked offline.
+"""
+import argparse
+from html import escape
+from html.parser import HTMLParser
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+from urllib.parse import unquote, urlsplit, urlunsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+MANUSCRIPTS = [
+    'books/07_septimus/manuscript/clavis.md',
+    'books/00_accusator/manuscript/de-officio-accusatoris.md',
+    'books/01_matricis_intervallorum/manuscript/reading-edition.md',
+    'books/04_graduum/manuscript/reading-edition.md',
+    'books/05_notoria/manuscript/reading-edition.md',
+    'books/00_matres/manuscript/de-matribus-noctis.md',
+    'books/06_disputationes/manuscript/de-potestate-et-accusatione.md',
+    'books/07_septimus/manuscript/de-vinculis.md',
+    'books/07_septimus/manuscript/quaestio.md',
+]
+CSS = '''
+:root { color-scheme: light dark; --bg: #fff; --fg: #17202a; --muted: #52606d; --accent: #075d8c; --line: #b8c2cc; }
+@media (prefers-color-scheme: dark) { :root { --bg: #121417; --fg: #edf2f7; --muted: #bdc7d1; --accent: #8bc8ef; --line: #65717d; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 1.125rem/1.65 Georgia, serif; }
+a { color: var(--accent); text-underline-offset: .15em; }
+a:focus-visible { outline: .2em solid var(--accent); outline-offset: .15em; }
+.skip-link { position: absolute; left: 1rem; top: -5rem; padding: .6rem 1rem; background: var(--bg); z-index: 1; }
+.skip-link:focus { top: 1rem; }
+header, footer, nav { max-width: 72rem; margin: auto; padding: 1rem 1.25rem; font-family: system-ui, sans-serif; }
+footer nav ul { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; padding: 0; list-style: none; }
+main { max-width: 46rem; margin: auto; padding: 1rem 1.25rem 4rem; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.2; font-family: system-ui, sans-serif; scroll-margin-top: 1rem; }
+h1 { font-size: 2.35rem; } h2 { margin-top: 2.2em; }
+blockquote { margin-left: 0; padding-left: 1.25rem; border-left: .25rem solid var(--line); color: var(--muted); }
+img { max-width: 100%; height: auto; }
+table { width: 100%; border-collapse: collapse; margin: 1.5rem 0; font-size: .95rem; }
+th, td { border: 1px solid var(--line); padding: .55rem; text-align: left; vertical-align: top; }
+th { font-family: system-ui, sans-serif; }
+code, pre { font-family: ui-monospace, monospace; } pre { overflow-x: auto; padding: 1rem; border: 1px solid var(--line); }
+.toc { padding: 1rem 1.25rem; border: 1px solid var(--line); font-family: system-ui, sans-serif; }
+.toc li { margin: .35rem 0; } .muted { color: var(--muted); }
+@media print { .skip-link, nav, .toc { display: none; } body { color: #000; background: #fff; font-size: 11pt; } main { max-width: none; } a { color: #000; } }
+'''.strip()
+
+
+def _comment_free(text):
+    return re.sub(r'<!--.*?-->', '', text, flags=re.S)
+
+
+def _heading_map(text):
+    """Make the first title the only h1 and remove source-level jumps."""
+    levels = [len(m.group(1)) for line in _comment_free(text).splitlines()
+              if (m := re.match(r'^(#{1,6})\s+', line))]
+    if not levels:
+        return {}
+    later = levels[1:]
+    base = min(later) if later else 2
+    mapping = {}
+    for level in set(later):
+        mapping[level] = min(6, 2 + level - base)
+    return mapping
+
+
+def _slug(text, used):
+    value = re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-') or 'section'
+    candidate = value
+    number = 2
+    while candidate in used:
+        candidate = f'{value}-{number}'
+        number += 1
+    used.add(candidate)
+    return candidate
+
+
+def _split_target(target):
+    parts = target.strip().split(None, 1)
+    return parts[0], parts[1] if len(parts) > 1 else ''
+
+
+def _inline(text):
+    tokens = []
+
+    def token(value):
+        tokens.append(value)
+        return f'\x00{len(tokens) - 1}\x00'
+
+    def code(match):
+        return token('<code>' + escape(match.group(1)) + '</code>')
+
+    text = re.sub(r'`([^`]+)`', code, text)
+
+    def image(match):
+        alt, target = match.group(1), match.group(2)
+        url, title = _split_target(target)
+        title_attr = f' title="{escape(title.strip(chr(34) + chr(39)), quote=True)}"' if title else ''
+        return token(f'<img src="{escape(url, quote=True)}" alt="{escape(alt, quote=True)}" loading="lazy" decoding="async"{title_attr}>')
+
+    text = re.sub(r'!\[([^\]]*)\]\(([^)]+)\)', image, text)
+
+    def link(match):
+        label, target = match.group(1), match.group(2)
+        url, title = _split_target(target)
+        parsed = urlsplit(url)
+        if parsed.path.endswith('.md'):
+            url = urlunsplit(parsed._replace(path=parsed.path[:-3] + '.html'))
+        title_attr = f' title="{escape(title.strip(chr(34) + chr(39)), quote=True)}"' if title else ''
+        return token(f'<a href="{escape(url, quote=True)}"{title_attr}>{escape(label)}</a>')
+
+    text = re.sub(r'(?<!!)\[([^\]]+)\]\(([^)]+)\)', link, text)
+    rendered = escape(text)
+    rendered = re.sub(r'\*\*([^*]+)\*\*|__([^_]+)__', lambda m: '<strong>' + (m.group(1) or m.group(2)) + '</strong>', rendered)
+    rendered = re.sub(r'(?<!\w)\*([^*]+)\*(?!\w)|(?<!\w)_([^_]+)_(?!\w)', lambda m: '<em>' + (m.group(1) or m.group(2)) + '</em>', rendered)
+    return re.sub(r'\x00(\d+)\x00', lambda m: tokens[int(m.group(1))], rendered)
+
+
+def _is_table_separator(line):
+    cells = line.strip().strip('|').split('|')
+    return bool(cells) and all(re.fullmatch(r'\s*:?-{3,}:?\s*', cell) for cell in cells)
+
+
+def render_markdown(text):
+    """Render the manuscript Markdown subset to semantic HTML fragments."""
+    text = _comment_free(text)
+    lines = text.splitlines()
+    heading_map = _heading_map(text)
+    used_ids = set()
+    headings = []
+    out = []
+    i = 0
+    heading_count = 0
+    previous_level = 1
+    while i < len(lines):
+        line = lines[i]
+        if not line.strip():
+            i += 1
+            continue
+        heading = re.match(r'^(#{1,6})\s+(.+?)\s*#*$', line)
+        if heading:
+            source_level = len(heading.group(1))
+            level = 1 if heading_count == 0 else heading_map.get(source_level, source_level)
+            level = min(level, previous_level + 1)
+            heading_count += 1
+            previous_level = level
+            label = heading.group(2)
+            anchor = _slug(re.sub(r'[*_`]', '', label), used_ids)
+            out.append(f'<h{level} id="{anchor}">{_inline(label)}</h{level}>')
+            headings.append((level, anchor, re.sub(r'[*_`]', '', label)))
+            i += 1
+            continue
+        if line.startswith('```'):
+            language = line[3:].strip()
+            i += 1
+            code = []
+            while i < len(lines) and not lines[i].startswith('```'):
+                code.append(lines[i])
+                i += 1
+            i += i < len(lines)
+            class_attr = f' class="language-{escape(language, quote=True)}"' if language else ''
+            out.append(f'<pre><code{class_attr}>{escape(chr(10).join(code))}</code></pre>')
+            continue
+        if line.startswith('|') and i + 1 < len(lines) and _is_table_separator(lines[i + 1]):
+            headers = [cell.strip() for cell in line.strip().strip('|').split('|')]
+            i += 2
+            rows = []
+            while i < len(lines) and lines[i].startswith('|'):
+                rows.append([cell.strip() for cell in lines[i].strip().strip('|').split('|')])
+                i += 1
+            table = ['<table><thead><tr>']
+            table.extend(f'<th scope="col">{_inline(cell)}</th>' for cell in headers)
+            table.append('</tr></thead><tbody>')
+            for row in rows:
+                table.append('<tr>' + ''.join(f'<td>{_inline(cell)}</td>' for cell in row) + '</tr>')
+            table.append('</tbody></table>')
+            out.append(''.join(table))
+            continue
+        if re.match(r'^\s*[-*+]\s+', line):
+            items = []
+            while i < len(lines) and re.match(r'^\s*[-*+]\s+', lines[i]):
+                items.append(re.sub(r'^\s*[-*+]\s+', '', lines[i]))
+                i += 1
+            out.append('<ul>' + ''.join(f'<li>{_inline(item)}</li>' for item in items) + '</ul>')
+            continue
+        if re.match(r'^\s*\d+[.)]\s+', line):
+            items = []
+            while i < len(lines) and re.match(r'^\s*\d+[.)]\s+', lines[i]):
+                items.append(re.sub(r'^\s*\d+[.)]\s+', '', lines[i]))
+                i += 1
+            out.append('<ol>' + ''.join(f'<li>{_inline(item)}</li>' for item in items) + '</ol>')
+            continue
+        if line.lstrip().startswith('>'):
+            quote = []
+            while i < len(lines) and lines[i].lstrip().startswith('>'):
+                quote.append(lines[i].lstrip()[1:].lstrip())
+                i += 1
+            out.append('<blockquote><p>' + _inline(' '.join(quote)) + '</p></blockquote>')
+            continue
+        paragraph = [line.strip()]
+        i += 1
+        while i < len(lines) and lines[i].strip() and not re.match(r'^(#{1,6})\s+|^\s*[-*+]\s+|^\s*\d+[.)]\s+|^\s*>|^```|^\|', lines[i]):
+            paragraph.append(lines[i].strip())
+            i += 1
+        out.append('<p>' + _inline(' '.join(paragraph)) + '</p>')
+    return '\n'.join(out), headings
+
+
+def _local_path(source, target, root):
+    parsed = urlsplit(target)
+    if parsed.scheme or parsed.netloc or not parsed.path:
+        return None
+    path = (source.parent / unquote(parsed.path)).resolve()
+    try:
+        path.relative_to(root.resolve())
+    except ValueError:
+        raise ValueError(f'{source}: local target escapes repository: {target}')
+    return path, parsed.fragment
+
+
+def validate_sources(root, manuscripts=None):
+    root = Path(root)
+    manuscripts = MANUSCRIPTS if manuscripts is None else manuscripts
+    problems = []
+    for relative in manuscripts:
+        source = root / relative
+        if not source.is_file():
+            problems.append(f'Missing manuscript: {relative}')
+            continue
+        text = _comment_free(source.read_text(encoding='utf-8'))
+        for match in re.finditer(r'(!?)\[([^\]]*)\]\(([^)]+)\)', text):
+            image, label, target = match.groups()
+            url = _split_target(target)[0]
+            if image and not label.strip():
+                problems.append(f'{relative}: image has empty alternative text: {target}')
+            if image and urlsplit(url).scheme:
+                problems.append(f'{relative}: external image is not offline: {url}')
+            try:
+                local = _local_path(source, url, root)
+            except ValueError as error:
+                problems.append(str(error))
+                continue
+            if local and not local[0].exists():
+                problems.append(f'{relative}: missing local target: {target}')
+    return problems
+
+
+class _DocumentCheck(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids = set()
+        self.headings = []
+        self.references = []
+        self.images = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if 'id' in attrs:
+            self.ids.add(attrs['id'])
+        if re.fullmatch(r'h[1-6]', tag):
+            self.headings.append(int(tag[1]))
+        if tag == 'img':
+            self.images.append(attrs.get('alt'))
+        for name in ('href', 'src'):
+            if name in attrs:
+                self.references.append(attrs[name])
+
+
+def validate_html(root, output):
+    root, output = Path(root).resolve(), Path(output).resolve()
+    problems = []
+    pages = sorted(output.rglob('*.html'))
+    if not pages:
+        return ['No HTML pages found.']
+    parsed_pages = {}
+    for page in pages:
+        parser = _DocumentCheck()
+        parser.feed(page.read_text(encoding='utf-8'))
+        parsed_pages[page.resolve()] = parser
+        relative = page.relative_to(output)
+        if parser.headings.count(1) != 1:
+            problems.append(f'{relative}: expected exactly one h1')
+        if any(b > a + 1 for a, b in zip(parser.headings, parser.headings[1:])):
+            problems.append(f'{relative}: heading levels skip a rank')
+        for alt in parser.images:
+            if alt is None or not alt.strip():
+                problems.append(f'{relative}: image missing alternative text')
+        for reference in parser.references:
+            parsed = urlsplit(reference)
+            if parsed.scheme or parsed.netloc or not parsed.path:
+                if parsed.fragment and not reference.startswith('#'):
+                    continue
+                target = page
+                fragment = parsed.fragment
+            else:
+                target = (page.parent / unquote(parsed.path)).resolve()
+                fragment = parsed.fragment
+            try:
+                target.relative_to(output)
+            except ValueError:
+                problems.append(f'{relative}: output reference escapes edition: {reference}')
+                continue
+            if parsed.path and not target.exists():
+                problems.append(f'{relative}: missing output target: {reference}')
+            elif fragment and target.suffix == '.html':
+                target_parser = parsed_pages.get(target)
+                if target_parser is None:
+                    target_parser = _DocumentCheck()
+                    target_parser.feed(target.read_text(encoding='utf-8'))
+                    parsed_pages[target] = target_parser
+                if fragment not in target_parser.ids:
+                    problems.append(f'{relative}: missing fragment target: {reference}')
+    return problems
+
+
+def build(root=ROOT, output=None):
+    root = Path(root).resolve()
+    output = Path(output).resolve() if output else root / 'build' / 'html'
+    problems = validate_sources(root)
+    if problems:
+        raise ValueError('\n'.join(problems))
+    if output.exists():
+        shutil.rmtree(output)
+    output.mkdir(parents=True)
+    (output / 'style.css').write_text(CSS + '\n', encoding='utf-8')
+    entries = []
+    for relative in MANUSCRIPTS:
+        source = root / relative
+        text = source.read_text(encoding='utf-8')
+        body, headings = render_markdown(text)
+        title = next((label for level, _, label in headings if level == 1), source.stem)
+        page = output / PurePosixPath(relative).with_suffix('.html')
+        page.parent.mkdir(parents=True, exist_ok=True)
+        depth = len(page.relative_to(output).parents) - 1
+        prefix = '../' * depth
+        toc = ''.join(f'<li><a href="#{anchor}">{escape(label)}</a></li>'
+                      for level, anchor, label in headings if level > 1)
+        toc_html = f'<nav class="toc" aria-label="Contents"><h2>Contents</h2><ul>{toc}</ul></nav>' if toc else ''
+        if toc_html:
+            body = body.replace('</h1>', '</h1>' + toc_html, 1)
+        html = f'''<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(title)} | Codex Intervallorum</title><link rel="stylesheet" href="{prefix}style.css"></head>
+<body><a class="skip-link" href="#main">Skip to content</a>
+<header><a href="{prefix}index.html">Codex Intervallorum</a><p class="muted">Accessible offline reading edition</p></header>
+<main id="main"><article>{body}</article></main>
+<footer><nav aria-label="Edition"><a href="{prefix}index.html">All included manuscripts</a></nav></footer></body></html>'''
+        page.write_text(html + '\n', encoding='utf-8')
+        entries.append((relative, page.relative_to(output).as_posix(), title))
+        for match in re.finditer(r'!\[[^\]]*\]\(([^)]+)\)', _comment_free(text)):
+            target = match.group(1).split()[0]
+            local = _local_path(source, target, root)
+            if local:
+                asset_output = output / local[0].relative_to(root)
+                asset_output.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(local[0], asset_output)
+    items = ''.join(f'<li><a href="{escape(page, quote=True)}">{escape(title)}</a><br><span class="muted">{escape(source)}</span></li>'
+                    for source, page, title in entries)
+    index = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex Intervallorum | Accessible reading edition</title><link rel="stylesheet" href="style.css"></head>
+<body><a class="skip-link" href="#main">Skip to content</a><header><h1>Codex Intervallorum</h1><p>Accessible offline reading edition</p></header>
+<main id="main"><p>This edition includes the {len(entries)} primary Markdown manuscripts. It uses semantic headings, keyboard-visible links, text alternatives, and no network-dependent assets. Book III retains its existing standalone reader; its JSON catalogue and the separate Tarot volume are not included in this vertical slice.</p>
+<ul>{items}</ul></main></body></html>'''
+    (output / 'index.html').write_text(index + '\n', encoding='utf-8')
+    problems = validate_html(root, output)
+    if problems:
+        raise ValueError('\n'.join(problems))
+    return entries
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true', help='validate the existing output without rebuilding')
+    parser.add_argument('--output', type=Path, default=ROOT / 'build' / 'html')
+    args = parser.parse_args()
+    if args.check:
+        problems = validate_html(ROOT, args.output)
+        if problems:
+            raise SystemExit('\n'.join(problems))
+        print(f'HTML check passed: {args.output}')
+    else:
+        entries = build(ROOT, args.output)
+        print(f'Built and validated {len(entries)} manuscripts in {args.output}')
+
+
+if __name__ == '__main__':
+    main()
