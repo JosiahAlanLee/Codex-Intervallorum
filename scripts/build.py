@@ -25,6 +25,9 @@ def main():
     parser.add_argument('--skip-tests', action='store_true')
     parser.add_argument('--vellum-profile', choices=['light', 'full'], default='light')
     args = parser.parse_args()
+    run('scripts/build_html.py')
+    if not args.skip_tests:
+        tests('scripts')
     run('books/02_intervallorum/generator/build.py')
     run('books/03_escalationum/generator/build.py')
     if not args.skip_tests:
@@ -86,3 +89,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+
