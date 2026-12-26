@@ -14,11 +14,12 @@ Download the PDF artifacts from a successful [Build Codex Intervallorum run](htt
 
 - **Codex-Intervallorum-illustrated** — the complete illustrated draft, including both parables, Book VI and its plates, De Vinculis and the Nota Clausa, collected bibliography, scribal finishing, and protected vellum backgrounds.
 - **Codex-Intervallorum-reading** — the complete reading draft using the native plate settings.
+- **Codex-Intervallorum-html** — the reading edition for a browser or phone, with the plates. Extract the whole folder and open `index.html`; it needs no network. The books follow in reading order, Book III in its own reader. The Tarot is a separate volume and is not included.
 - **Codex-Intervallorum-components** — standalone component PDFs and validation records, including Book VI and the Tarot reading edition.
 
 The workflow generates the downloadable PDFs from the files in this repository. Generated distributions are kept out of the source tree.
 
-An accessible, offline HTML reading edition of the nine primary Markdown manuscripts can also be generated locally with `python scripts/build_html.py`; open `build/html/index.html`. It provides semantic headings, a skip link, keyboard-visible focus, contents links, text alternatives, and local-link and fragment validation without third-party packages. Book III already has its own standalone HTML reader; its JSON catalogue and the separate Tarot volume are outside this Markdown vertical slice. See [build instructions](docs/BUILD.md#accessible-html-reading-edition).
+`python scripts/build_html.py` makes the text of the HTML edition alone, without building the books or installing packages; open `build/html/index.html`. See [build instructions](docs/BUILD.md#accessible-html-reading-edition).
 
 ## Manuscripts and source
 

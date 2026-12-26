@@ -19,16 +19,17 @@ For one edition, use `python scripts/build.py --edition reading` or `python scri
 ## Accessible HTML reading edition
 
 ```sh
-python scripts/build_html.py
+python scripts/build_html.py            # text only
+python scripts/build_html.py --plates   # with the plates and Book III
 python scripts/build_html.py --check
 python -m unittest discover -s scripts/tests -v
 ```
 
-The builder uses only the Python standard library and writes `build/html/index.html` plus nine manuscript pages. It normalizes heading ranks, generates contents links and unique fragments, escapes raw HTML, renders lists, quotations and tables, and supplies a skip link, visible keyboard focus, responsive images, and print styles. Local images are copied with their original bytes; external images are rejected so the edition remains offline.
+The text needs only the Python standard library: the builder writes `build/html/index.html` plus nine manuscript pages. `--plates` needs the packages in `requirements.txt` and the component books already built; it draws the 52 plates from their PDFs, sets each at the head of its section, and places Book III's own reader in the reading order. Where a section has a *Reading the plate* paragraph, the image names it as its description. The builder normalizes heading ranks, generates contents links and unique fragments, escapes raw HTML, renders lists, quotations and tables, and supplies a skip link, visible keyboard focus, responsive images, and print styles. Local images are copied with their original bytes; external images are rejected so the edition remains offline.
 
-Source validation rejects empty image alternatives, missing local targets, and paths outside the repository. Output validation checks every local `href` and `src`, including fragments, requires one `h1` per page, rejects skipped heading ranks, and requires non-empty image alternatives. External hyperlinks are preserved but never fetched. Book III's JSON catalogue and the separate Tarot volume are not included; Book III retains its existing standalone reader.
+Source validation rejects empty image alternatives, missing local targets, and paths outside the repository. Output validation checks every local `href` and `src`, including fragments, requires one `h1` per page, rejects skipped heading ranks, and requires non-empty image alternatives. External hyperlinks are preserved but never fetched. The separate Tarot volume is not included.
 
-The normal `python scripts/build.py` run builds and tests this edition before the PDF components. Generated HTML remains ignored under `build/`.
+The normal `python scripts/build.py` run builds this edition, with plates, after the component books. Generated HTML remains ignored under `build/`.
 
 The illustrated edition defaults to lighter vellum: half-strength pigment and
 smooth fields without independent pixel noise, reducing texture overhead while
