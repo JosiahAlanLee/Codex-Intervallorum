@@ -10,7 +10,9 @@ This is the current public source repository. The collection was previously titl
 
 ## Read the book
 
-Download the PDF artifacts from a successful [Build Codex Intervallorum run](https://github.com/JosiahAlanLee/Codex-Intervallorum/actions/workflows/build.yml):
+Download the PDF from the [latest release](https://github.com/JosiahAlanLee/Codex-Intervallorum/releases/latest): the [illustrated edition](https://github.com/JosiahAlanLee/Codex-Intervallorum/releases/latest/download/Codex_Intervallorum_illustrated.pdf) (98 MB) or the smaller [reading edition](https://github.com/JosiahAlanLee/Codex-Intervallorum/releases/latest/download/Codex_Intervallorum_reading.pdf) (45 MB).
+
+Signed-in GitHub users can also take the newest build from a successful [Build Codex Intervallorum run](https://github.com/JosiahAlanLee/Codex-Intervallorum/actions/workflows/build.yml):
 
 - **Codex-Intervallorum-illustrated** — the complete illustrated draft, including both parables, Book VI and its plates, De Vinculis and the Nota Clausa, collected bibliography, scribal finishing, and protected vellum backgrounds.
 - **Codex-Intervallorum-reading** — the complete reading draft using the native plate settings.
