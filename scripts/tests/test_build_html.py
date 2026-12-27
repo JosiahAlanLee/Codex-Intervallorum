@@ -44,7 +44,7 @@ class InlineTests(unittest.TestCase):
     def test_table_has_column_headers(self):
         body, _ = build_html.render_markdown('# Title\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n')
         self.assertIn('<th scope="col">A</th>', body)
-        self.assertIn('<td>1</td>', body)
+        self.assertIn('<td data-label="A">1</td>', body)
 
 
 class ValidationTests(unittest.TestCase):

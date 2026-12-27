@@ -25,7 +25,6 @@ def main():
     parser.add_argument('--skip-tests', action='store_true')
     parser.add_argument('--vellum-profile', choices=['light', 'full'], default='light')
     args = parser.parse_args()
-    run('scripts/build_html.py')
     if not args.skip_tests:
         tests('scripts')
     run('books/02_intervallorum/generator/build.py')
@@ -74,6 +73,7 @@ def main():
         print('+ tests: common/illustrations/tests', flush=True)
         subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'common/illustrations/tests', '-v'],
                        cwd=ROOT, check=True)
+    run('scripts/build_html.py', '--plates')
     if args.edition in ['all', 'reading']:
         run('binding/bind.py')
         run('binding/validate.py', 'binding/out/Codex_Intervallorum_reading.pdf')
